@@ -1,6 +1,6 @@
 import numpy as np
 import cv2 as cv
-import onnxruntime as ort
+import ncnn
 
 class MPHandPose:
     def __init__(self, modelPath, confThreshold=0.8, backendId=0, targetId=0):
@@ -20,9 +20,10 @@ class MPHandPose:
         self.HAND_BOX_SHIFT_VECTOR = [0, -0.1]
         self.HAND_BOX_ENLARGE_FACTOR = 1.65
 
-        self.model = ort.InferenceSession(self.model_path, providers=["CPUExecutionProvider"])
-        self.input_name = self.model.get_inputs()[0].name
-        self.output_names = [o.name for o in self.model.get_outputs()]
+        self.model = ncnn.Net()
+        self.model.opt.num_threads = 4
+        self.model.load_param(self.model_path)
+        self.model.load_model(self.model_path.replace(".param", ".bin"))
 
     @property
     def name(self):
@@ -133,7 +134,19 @@ class MPHandPose:
         input_blob, rotated_palm_bbox, angle, rotation_matrix, pad_bias = self._preprocess(image, palm)
 
         # Forward
-        output_blob = self.model.run(self.output_names, {self.input_name: input_blob.astype(np.float32)})
+        input_blob = np.ascontiguousarray(input_blob, dtype=np.float32)
+        with self.model.create_extractor() as ex:
+            ex.input("in0", ncnn.Mat(input_blob, batch_index=0).clone())
+            _, out0 = ex.extract("out0")
+            _, out1 = ex.extract("out1")
+            _, out2 = ex.extract("out2")
+            _, out3 = ex.extract("out3")
+        output_blob = [
+            out0.numpy(batch_index=0),
+            out1.numpy(batch_index=0),
+            out2.numpy(batch_index=0),
+            out3.numpy(batch_index=0),
+        ]
 
         # Postprocess
         results = self._postprocess(output_blob, rotated_palm_bbox, angle, rotation_matrix, pad_bias)

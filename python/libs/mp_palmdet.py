@@ -1,6 +1,6 @@
 import numpy as np
 import cv2 as cv
-import onnxruntime as ort
+import ncnn
 
 class MPPalmDet:
     def __init__(self, modelPath, nmsThreshold=0.3, scoreThreshold=0.5, topK=5000, backendId=0, targetId=0):
@@ -13,9 +13,10 @@ class MPPalmDet:
 
         self.input_size = np.array([192, 192]) # wh
 
-        self.model = ort.InferenceSession(self.model_path, providers=["CPUExecutionProvider"])
-        self.input_name = self.model.get_inputs()[0].name
-        self.output_names = [o.name for o in self.model.get_outputs()]
+        self.model = ncnn.Net()
+        self.model.opt.num_threads = 4  # 4 núcleos Cortex-A53 da UNO Q
+        self.model.load_param(self.model_path)
+        self.model.load_model(self.model_path.replace(".param", ".bin"))
 
         self.anchors = self._load_anchors()
 
@@ -55,7 +56,15 @@ class MPPalmDet:
         input_blob, pad_bias = self._preprocess(image)
 
         # Forward
-        output_blob = self.model.run(self.output_names, {self.input_name: input_blob.astype(np.float32)})
+        input_blob = np.ascontiguousarray(input_blob, dtype=np.float32)
+        with self.model.create_extractor() as ex:
+            ex.input("in0", ncnn.Mat(input_blob, batch_index=0).clone())
+            _, out0 = ex.extract("out0")
+            _, out1 = ex.extract("out1")
+        output_blob = [
+            out0.numpy(batch_index=0),
+            out1.numpy(batch_index=0),
+        ]
 
         # Postprocess
         results = self._postprocess(output_blob, np.array([w, h]), pad_bias)

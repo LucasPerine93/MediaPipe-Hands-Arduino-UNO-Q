@@ -14,8 +14,8 @@ ui = WebUI()
 class PipeHands:
     def __init__(self):
         self.base_dir = os.path.dirname(__file__)
-        self.palm_model_path = os.path.join(self.base_dir, 'modelos', 'palm_detection_mediapipe_2023feb.onnx')
-        self.hand_model_path = os.path.join(self.base_dir, 'modelos', 'handpose_estimation_mediapipe_2023feb.onnx')
+        self.palm_model_path = os.path.join(self.base_dir, 'modelos', 'palm_detection_mediapipe_2023feb.ncnn.param')
+        self.hand_model_path = os.path.join(self.base_dir, 'modelos', 'handpose_estimation_mediapipe_2023feb.ncnn.param')
 
         self.palm_detector = MPPalmDet(
             modelPath=self.palm_model_path,
@@ -44,7 +44,7 @@ class PipeHands:
 
             pontos_mao = []
             if palms is not None and len(palms) > 0:
-                for palm in palms:  # limita a 2 mãos, igual ao num_hands=2
+                for palm in palms:
                     handpose = self.handpose_detector.infer(frame, palm)
                     if handpose is None:
                         continue
@@ -60,7 +60,7 @@ class PipeHands:
                         cx, cy = int(x), int(y)
                         cv2.circle(frame, (cx, cy), 5, (255, 0, 0), -1)
 
-            _, buffer = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 40])
+            _, buffer = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
             img_base64 = base64.b64encode(buffer).decode('utf-8')
                 
             ui.send_message("frame", {"imagem_base64": f"data:image/jpeg;base64,{img_base64}"})
