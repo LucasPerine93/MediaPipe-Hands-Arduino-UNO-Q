@@ -10,19 +10,32 @@ Em vez da biblioteca oficial `mediapipe` (incompatível com a CPU ARMv8.0-A da p
 
 ```text
 ├── app.yaml
-├── assets/                     # Interface WebUI (HTML/CSS/JS com Socket.IO)
+├── assets/                     # Interface WebUI (HTML/CSS/JS, SVG e Socket.IO)
+│   ├── index.html
+│   ├── style.css
+│   ├── app.js
+│   ├── icones.svg
+│   └── libs/
+│       ├── arduino.js
+│       └── socket.io.min.js
 └── python/
-    ├── main.py                 # Classe PipeHands, thread de detecção, WebUI e App.run()
-    ├── requirements.txt        # Dependências Python (ncnn)
-    ├── camera.py               # Wrapper CameraPausavel com trava thread-safe
+    ├── main.py                 # Ponto de entrada: instancia módulos, conecta callbacks e App.run()
+    ├── requirements.txt        # Dependências Python (ncnn, psutil, websockets)
     ├── libs/
     │   ├── mp_palmdet.py       # Detector de palmas (NCNN + NMS em NumPy puro)
     │   └── mp_handpose.py      # Estimador de 21 landmarks da mão (NCNN)
-    └── modelos/
-        ├── palm_detection_mediapipe_2023feb.ncnn.param
-        ├── palm_detection_mediapipe_2023feb.ncnn.bin
-        ├── handpose_estimation_mediapipe_2023feb.ncnn.param
-        └── handpose_estimation_mediapipe_2023feb.ncnn.bin
+    ├── modelos/
+    │   ├── palm_detection_mediapipe_2023feb.ncnn.param
+    │   ├── palm_detection_mediapipe_2023feb.ncnn.bin
+    │   ├── handpose_estimation_mediapipe_2023feb.ncnn.param
+    │   └── handpose_estimation_mediapipe_2023feb.ncnn.bin
+    ├── sistema/
+    │   └── telemetria.py       # Coleta de CPU, RAM e temperatura da UNO Q
+    ├── visao/
+    │   ├── camera.py           # Wrapper CameraPausavel com trava thread-safe
+    │   └── detector.py         # Classe PipeHands e loop de detecção desacoplado
+    └── web/
+        └── servidor.py         # Rotas HTTP e eventos Socket.IO do WebUI
 ```
 
 ### Fluxo de Execução (2 Estágios)
@@ -91,7 +104,9 @@ Padding  Pad_52  1 1 77 78 0=0 1=0 2=0 3=0 4=0 5=0.0 7=0 8=128
 2. Garanta que `python/requirements.txt` contenha:
 
    ```text
+   websockets
    ncnn
+   psutil
    ```
 
 3. Verifique se os 4 arquivos `.ncnn.param` e `.ncnn.bin` (já com o ajuste de `Padding` no `palm_detection`) estão em `python/modelos/`.
