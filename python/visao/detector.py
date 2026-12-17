@@ -42,8 +42,6 @@ class PipeHands:
         self.cam = camera
         self.funcao_enviar_frames = enviar_frames
 
-        self.pacote = {}
-
     def detectar_maos(self):
         while True:
             frame = self.cam.capture()
@@ -69,7 +67,7 @@ class PipeHands:
                         cv2.line(frame, (int(x1), int(y1)), (int(x2), int(y2)), (0, 255, 0), 2)
 
                     # Desenha as articulações em azul
-                    for x, y, z in landmarks:
+                    for x, y, _ in landmarks:
                         cv2.circle(frame, (int(x), int(y)), 5, (255, 0, 0), -1)
 
             _, buffer = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 65])
