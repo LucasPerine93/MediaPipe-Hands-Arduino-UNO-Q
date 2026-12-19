@@ -1,16 +1,16 @@
-# MediaPipe Hands na Arduino UNO Q (NCNN + WebUI)
+# MediaPipe Hands on Arduino UNO Q (NCNN + WebUI)
 
-Rastreamento de mãos em tempo real (**21 landmarks 3D por mão**, até 2 mãos simultâneas) rodando 100% localmente na **Arduino UNO Q**, com visualização ao vivo pelo **Arduino App Lab WebUI**.
+Real-time hand tracking (**21 3D landmarks per hand**, up to 2 simultaneous hands) running 100% locally on the **Arduino UNO Q**, with live visualization via the **Arduino App Lab WebUI**.
 
-Em vez da biblioteca oficial `mediapipe` (incompatível com a CPU ARMv8.0-A da placa), este projeto executa os mesmos modelos neurais (**BlazePalm** + **Hand Landmarker**) convertidos para **NCNN**, aproveitando os 4 núcleos Arm Cortex-A53 com baixa latência e alta estabilidade.
+Instead of the official `mediapipe` library (incompatible with the board's ARMv8.0-A CPU), this project runs the same neural models (**BlazePalm** + **Hand Landmarker**) converted to **NCNN**, leveraging all 4 Arm Cortex-A53 cores with low latency and high stability.
 
 ---
 
-## Arquitetura do Projeto
+## Project Architecture
 
 ```text
 ├── app.yaml
-├── assets/                     # Interface WebUI (HTML/CSS/JS, SVG e Socket.IO)
+├── assets/                     # WebUI interface (HTML/CSS/JS, SVG, and Socket.IO)
 │   ├── index.html
 │   ├── style.css
 │   ├── app.js
@@ -19,68 +19,68 @@ Em vez da biblioteca oficial `mediapipe` (incompatível com a CPU ARMv8.0-A da p
 │       ├── arduino.js
 │       └── socket.io.min.js
 └── python/
-    ├── main.py                 # Ponto de entrada: instancia módulos, conecta callbacks e App.run()
-    ├── requirements.txt        # Dependências Python (ncnn, psutil, websockets)
+    ├── main.py                 # Entry point: instantiates modules, connects callbacks, and calls App.run()
+    ├── requirements.txt        # Python dependencies (ncnn, psutil, websockets)
     ├── libs/
-    │   ├── mp_palmdet.py       # Detector de palmas (NCNN + NMS em NumPy puro)
-    │   └── mp_handpose.py      # Estimador de 21 landmarks da mão (NCNN)
+    │   ├── mp_palmdet.py       # Palm detector (NCNN + pure-NumPy NMS)
+    │   └── mp_handpose.py      # 21-point hand landmark estimator (NCNN)
     ├── modelos/
     │   ├── palm_detection_mediapipe_2023feb.ncnn.param
     │   ├── palm_detection_mediapipe_2023feb.ncnn.bin
     │   ├── handpose_estimation_mediapipe_2023feb.ncnn.param
     │   └── handpose_estimation_mediapipe_2023feb.ncnn.bin
     ├── sistema/
-    │   └── telemetria.py       # Coleta de CPU, RAM e temperatura da UNO Q
+    │   └── telemetria.py       # UNO Q CPU, RAM, and temperature telemetry collection
     ├── visao/
-    │   ├── camera.py           # Wrapper CameraPausavel com trava thread-safe
-    │   └── detector.py         # Classe PipeHands e loop de detecção desacoplado
+    │   ├── camera.py           # CameraPausavel wrapper with thread-safe lock
+    │   └── detector.py         # PipeHands class and decoupled detection loop
     └── web/
-        └── servidor.py         # Rotas HTTP e eventos Socket.IO do WebUI
+        └── servidor.py         # WebUI HTTP routes and Socket.IO events
 ```
 
-### Fluxo de Execução (2 Estágios)
+### Execution Flow (2 Stages)
 
-1. **Captura:** `CameraPausavel` (`arduino.app_peripherals.camera.Camera`) captura frames BGR de forma *thread-safe*, com `first_connection_max_retries = 1` para evitar travamentos longos na reconexão.
-2. **Estágio 1 — Detecção de Palma (`MPPalmDet`):** roda o modelo BlazePalm (`192×192`) em NCNN e filtra caixas duplicadas usando *Non-Maximum Suppression* implementado em NumPy puro (`_nms_numpy`).
-3. **Estágio 2 — Landmarks (`MPHandPose`):** para até 2 palmas detectadas, recorta, alinha e executa o estimador de 21 pontos (`224×224`) em NCNN, normalizando as coordenadas `(x, y, z)`.
-4. **Visualização:** desenha os pontos no frame com o OpenCV headless nativo do container, comprime o JPEG em qualidade `65` e envia ao navegador via canal Socket.IO do WebUI (porta `7000`).
+1. **Capture:** `CameraPausavel` (`arduino.app_peripherals.camera.Camera`) captures BGR frames in a *thread-safe* manner, with `first_connection_max_retries = 1` to avoid long freezes during reconnection.
+2. **Stage 1 — Palm Detection (`MPPalmDet`):** runs the BlazePalm model (`192×192`) in NCNN and filters duplicate boxes using *Non-Maximum Suppression* implemented in pure NumPy (`_nms_numpy`).
+3. **Stage 2 — Landmarks (`MPHandPose`):** for up to 2 detected palms, crops, aligns, and runs the 21-point estimator (`224×224`) in NCNN, normalizing the `(x, y, z)` coordinates.
+4. **Visualization:** draws the landmarks onto the frame using the container's native headless OpenCV, compresses the JPEG at quality `65`, and streams it to the browser over the WebUI Socket.IO channel (port `7000`).
 
 ---
 
-## Trajetória Técnica e Decisões de Engenharia
+## Technical Journey and Engineering Decisions
 
-Cada mudança na arquitetura abaixo foi motivada por um gargalo real de hardware, ambiente ou desempenho encontrado na Arduino UNO Q.
+Every architectural change below was driven by a real hardware, environment, or performance bottleneck encountered on the Arduino UNO Q.
 
-### 1. Por que não usar o pacote oficial `mediapipe`?
+### 1. Why not use the official `mediapipe` package?
 
-Mesmo com o lançamento de wheels oficiais do MediaPipe para Python 3.13 em Linux ARM64 (`manylinux_2_28_aarch64`), dois bloqueios impediram o uso na UNO Q:
+Even with the release of official MediaPipe wheels for Python 3.13 on Linux ARM64 (`manylinux_2_28_aarch64`), two blockers prevented their use on the UNO Q:
 
-- **Conflito de OpenCV (`libGL.so.1`):** o pacote `mediapipe` puxa `opencv-contrib-python` (versão com GUI) como dependência obrigatória, sobrescrevendo o OpenCV headless do container do App Lab e quebrando o `import cv2` por falta de bibliotecas gráficas do sistema.
-- **Incompatibilidade de CPU (`sigill-fail-fast`):** a wheel oficial do MediaPipe para ARM64 é compilada com instruções atômicas LSE (*Large System Extensions*), introduzidas na arquitetura ARMv8.1-A. O processador da Arduino UNO Q (Qualcomm Dragonwing QRB2210) usa núcleos Arm Cortex-A53 (ARMv8.0-A), que não possuem LSE — fazendo o binário abortar imediatamente na inicialização.
+- **OpenCV conflict (`libGL.so.1`):** the `mediapipe` package pulls in `opencv-contrib-python` (GUI version) as a mandatory dependency, overwriting the App Lab container's headless OpenCV and breaking `import cv2` due to missing system graphics libraries.
+- **CPU incompatibility (`sigill-fail-fast`):** the official ARM64 MediaPipe wheel is compiled with LSE (*Large System Extensions*) atomic instructions, introduced in the ARMv8.1-A architecture. The Arduino UNO Q processor (Qualcomm Dragonwing QRB2210) uses Arm Cortex-A53 cores (ARMv8.0-A), which lack LSE — causing the binary to abort immediately on startup.
 
-> **Decisão:** abandonar a wheel oficial do MediaPipe e rodar os mesmos pesos neurais (BlazePalm + Hand Landmarks do OpenCV Zoo) em um runtime compatível com ARMv8.0-A.
+> **Decision:** drop the official MediaPipe wheel and run the same neural weights (BlazePalm + Hand Landmarks from OpenCV Zoo) on a runtime compatible with ARMv8.0-A.
 
-### 2. Por que não usar `cv2.dnn`? (Transição para `onnxruntime` + NMS em NumPy)
+### 2. Why not use `cv2.dnn`? (Transition to `onnxruntime` + NumPy NMS)
 
-- Os wrappers originais do OpenCV Zoo (`mp_palmdet.py` e `mp_handpose.py`) usam `cv2.dnn` para carregar arquivos `.onnx` e aplicar NMS (`cv2.dnn.NMSBoxes`).
-- O container do Arduino App Lab traz um build enxuto e travado no `uv` (`opencv-python-headless==4.13.0+1ddb20b`) compilado sem o módulo `cv2.dnn`.
+- The original OpenCV Zoo wrappers (`mp_palmdet.py` and `mp_handpose.py`) use `cv2.dnn` to load `.onnx` files and apply NMS (`cv2.dnn.NMSBoxes`).
+- The Arduino App Lab container ships a lean build pinned in `uv` (`opencv-python-headless==4.13.0+1ddb20b`) compiled without the `cv2.dnn` module.
 
-> **Decisão:** manter o `cv2` nativo do container apenas para captura, geometria (`resize`/`warpAffine`), desenho (`circle`) e codificação JPEG (`imencode`); substituir a inferência por `onnxruntime` (que roda nativamente em ARMv8.0-A sem LSE) e reescrever o NMS em NumPy puro (`_nms_numpy`).
+> **Decision:** keep the container's native `cv2` strictly for capture, geometry (`resize`/`warpAffine`), drawing (`circle`), and JPEG encoding (`imencode`); replace inference with `onnxruntime` (which runs natively on ARMv8.0-A without LSE) and rewrite NMS in pure NumPy (`_nms_numpy`).
 
-**Por que os modelos quantizados `_int8bq.onnx` foram descartados:** usam quantização em bloco (`block_size=64`) incompatível com o runtime padrão, sofrem degradação conhecida de precisão no *handpose* e não oferecem aceleração de hardware no Cortex-A53 (que não possui instruções `dotprod` INT8 do ARMv8.2-A).
+**Why the quantized `_int8bq.onnx` models were discarded:** they use block quantization (`block_size=64`) incompatible with the default runtime, suffer from known accuracy degradation in *handpose*, and offer no hardware acceleration on the Cortex-A53 (which lacks ARMv8.2-A INT8 `dotprod` instructions).
 
-### 3. Por que migrar de `onnxruntime` para NCNN?
+### 3. Why migrate from `onnxruntime` to NCNN?
 
-Com o pipeline validado em `onnxruntime`, migramos a inferência para o **NCNN** (Tencent) visando maior desempenho e menor consumo de memória:
+With the pipeline validated on `onnxruntime`, we migrated inference to **NCNN** (Tencent) for higher performance and lower memory usage:
 
-- O NCNN é escrito em C++ sem dependências externas, possui kernels NEON altamente otimizados para CPUs ARM embarcadas e distribui wheels oficiais para Python 3.13 + Linux ARM64.
-- Configurar `self.model.opt.num_threads = 4` aproveita os 4 núcleos Cortex-A53 da UNO Q.
+- NCNN is written in C++ with no external dependencies, features highly optimized NEON kernels for embedded ARM CPUs, and distributes official wheels for Python 3.13 + Linux ARM64.
+- Setting `self.model.opt.num_threads = 4` takes advantage of all 4 Cortex-A53 cores on the UNO Q.
 
-#### Ajuste cirúrgico no `.ncnn.param` do BlazePalm
+#### Surgical adjustment in BlazePalm's `.ncnn.param`
 
-Os modelos `.onnx` foram convertidos com o binário portátil `pnnx` para `.ncnn.param` e `.ncnn.bin`. Enquanto o `handpose` converteu sem problemas, o `palm_detection` manteve 3 camadas `Pad` não mapeadas (`Pad_16`, `Pad_34` e `Pad_52`), causando `layer Pad not exists or registered`.
+The `.onnx` models were converted using the portable `pnnx` binary into `.ncnn.param` and `.ncnn.bin`. While `handpose` converted cleanly, `palm_detection` retained 3 unmapped `Pad` layers (`Pad_16`, `Pad_34`, and `Pad_52`), causing `layer Pad not exists or registered`.
 
-Essas 3 camadas correspondem ao *channel padding* dos blocos residuais do BlazePalm (que dobram os canais de `32→64`, `64→128` e `128→256` preenchendo zeros ao final). A correção foi substituir as 3 linhas no `.ncnn.param` pela camada nativa `Padding` do NCNN (sem alterar o `.ncnn.bin`):
+These 3 layers correspond to the *channel padding* in BlazePalm's residual blocks (which double the channels from `32→64`, `64→128`, and `128→256` by zero-padding the end). The fix was replacing those 3 lines in `.ncnn.param` with NCNN's native `Padding` layer (without modifying `.ncnn.bin`):
 
 ```text
 Padding  Pad_16  1 1 24 25 0=0 1=0 2=0 3=0 4=0 5=0.0 7=0 8=32
@@ -88,20 +88,20 @@ Padding  Pad_34  1 1 50 51 0=0 1=0 2=0 3=0 4=0 5=0.0 7=0 8=64
 Padding  Pad_52  1 1 77 78 0=0 1=0 2=0 3=0 4=0 5=0.0 7=0 8=128
 ```
 
-### 4. Decisões de Estabilidade, Concorrência e Streaming
+### 4. Stability, Concurrency, and Streaming Decisions
 
-- **Streaming via WebUI (porta `7000`) em vez da porta `4912`:** nos exemplos oficiais do App Lab, a porta `4912` (`/embed`) pertence ao container do Edge Impulse. Para modelos Python customizados, usar o canal Socket.IO já integrado ao `WebUI()` (`ui.send_message` / `ui.on_message`) elimina servidores externos e portas bloqueadas no container.
-- **Compressão JPEG em qualidade `65`:** `cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 65])` reduz significativamente o tamanho do payload Base64 enviado pela rede sem perda visual relevante.
-- **1 thread dedicada (`daemon=True`) + `App.run()`:** rodar `detectar_maos` em uma única thread separada impede que o loop de visão bloqueie o servidor web do `App.run()` e garante encerramento limpo ao parar o aplicativo.
-- **Remoção da fila com 2ª thread de envio:** testes com `queue.Queue` e uma segunda thread dedicada para codificação/envio pioraram a fluidez devido à disputa pelo GIL do Python no Cortex-A53. Manter captura, inferência, compressão e envio no mesmo loop entregou melhor responsividade.
-- **Execução em CPU vs GPU Adreno 702:** o Linux da UNO Q usa drivers Mesa open-source (sem o driver proprietário OpenCL da Qualcomm exigido por backends QNN) e o container do App Lab isola o acesso direto a `/dev/dri`. Para redes compactas (`192×192` e `224×224`), rodar NCNN em 4 threads de CPU entrega a melhor combinação de estabilidade e velocidade.
+- **Streaming via WebUI (port `7000`) instead of port `4912`:** in official App Lab examples, port `4912` (`/embed`) belongs to the Edge Impulse container. For custom Python models, using the Socket.IO channel already built into `WebUI()` (`ui.send_message` / `ui.on_message`) eliminates external servers and blocked container ports.
+- **JPEG compression at quality `65`:** `cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 65])` significantly reduces the Base64 payload size sent over the network with negligible visual loss.
+- **1 dedicated thread (`daemon=True`) + `App.run()`:** running `detectar_maos` in a single separate thread prevents the vision loop from blocking the `App.run()` web server and ensures a clean shutdown when stopping the app.
+- **Removal of the queue with a 2nd sending thread:** tests with `queue.Queue` and a second dedicated encoding/sending thread degraded smoothness due to Python GIL contention on the Cortex-A53. Keeping capture, inference, compression, and sending in the same loop delivered better responsiveness.
+- **CPU execution vs. Adreno 702 GPU:** the UNO Q's Linux uses open-source Mesa drivers (without Qualcomm's proprietary OpenCL driver required by QNN backends), and the App Lab container isolates direct access to `/dev/dri`. For compact networks (`192×192` and `224×224`), running NCNN on 4 CPU threads provides the best balance of stability and speed.
 
 ---
 
-## Como Executar na Arduino UNO Q
+## How to Run on Arduino UNO Q
 
-1. Crie ou abra o projeto no **Arduino App Lab**.
-2. Garanta que `python/requirements.txt` contenha:
+1. Create or open the project in **Arduino App Lab**.
+2. Make sure `python/requirements.txt` contains:
 
    ```text
    websockets
@@ -109,5 +109,5 @@ Padding  Pad_52  1 1 77 78 0=0 1=0 2=0 3=0 4=0 5=0.0 7=0 8=128
    psutil
    ```
 
-3. Verifique se os 4 arquivos `.ncnn.param` e `.ncnn.bin` (já com o ajuste de `Padding` no `palm_detection`) estão em `python/modelos/`.
-4. Clique em **Run** no Arduino App Lab e acesse a interface WebUI em `http://<ip-da-placa>:7000`.
+3. Verify that the 4 `.ncnn.param` and `.ncnn.bin` files (with the `Padding` fix already applied to `palm_detection`) are located in `python/modelos/`.
+4. Click **Run** in Arduino App Lab and open the WebUI at `http://<board-ip>:7000`.
